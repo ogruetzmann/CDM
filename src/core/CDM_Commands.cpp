@@ -1,48 +1,56 @@
 // User-typed ".cdm ..." dot-command handler, moved verbatim out of CDMSingle.cpp.
 // See src/core/CDMGlobals.hpp for the shared-state rationale.
 
+#include <thread>
+
 #include "CDMSingle.hpp"
 #include "src/core/CDMGlobals.hpp"
 
-#include <thread>
+void CDM::OnTimer(int) {
+    if (!testPnPending) {
+        return;
+    }
+
+    testPnPending = false;
+
+    HWND hEdit = GetFocus();
+
+    if (!hEdit || GetDlgCtrlID(hEdit) != 1003) {
+        sendMessage("Command line not found.");
+        return;
+    }
+
+    wchar_t className[32]{};
+    GetClassNameW(hEdit, className, 32);
+
+    if (wcscmp(className, L"Edit") != 0) {
+        sendMessage("Unexpected window class");
+        return;
+    }
+
+    std::wstring message = L".msg GR_OBS CDM Test 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    SendMessageW(hEdit, EM_SETSEL, 0, -1);
+    SendMessageW(hEdit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(message.c_str()));
+
+    std::wstring actual(message.size() + 1, L'\0');
+
+    GetWindowTextW(hEdit, actual.data(), static_cast<int>(actual.size()));
+
+    actual.resize(wcslen(actual.c_str()));
+
+    if (actual != message) {
+        sendMessage("Text insertion failed");
+        return;
+    }
+
+    sendMessage("Text insertion successful");
+}
 
 bool CDM::OnCompileCommand(const char* sCommandLine) {
-
     if (startsWith(".cdm testpn", sCommandLine)) {
-	HWND hEdit = GetFocus();
-
-	if (!hEdit || GetDlgCtrlID(hEdit) != 1003) {
-	    sendMessage("Command line not found.");
-	    return true;
-	}
-
-	wchar_t className[32]{};
-	GetClassNameW(hEdit, className, 32);
-
-	if (wcscmp(className, L"Edit") != 0) {
-	    sendMessage("Unexpected window class");
-	    return true;
-	}
-
-	std::wstring message = L".msg GR_OBS CDM Test 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
-	SendMessageW(hEdit, EM_SETSEL, 0, -1);
-	SendMessageW(hEdit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(message.c_str()));
-
-	std::wstring actual(message.size() + 1, L'\0');
-
-	GetWindowTextW(hEdit, actual.data(), static_cast<int>(actual.size()));
-
-	actual.resize(wcslen(actual.c_str()));
-
-	if (actual != message) {
-		sendMessage("Text insertion failed");
-		return true;
-	}
-
-	sendMessage("Text insertion successful");
-
-	return true;
+        testPnPending = true;
+        return true;
     }
 
     if (startsWith(".cdm refresh", sCommandLine)) {
@@ -81,7 +89,8 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
         sendMessage(
             "CDM Commands: .cdm ctot - .cdm panel - .cdm master {airport} - .cdm slave {airport} - .cdm refreshtime "
             "{seconds} - .cdm startupdelay {icao}/{rwy} {start_time} - .cdm departuredelay {icao}/{rwy} {start_time} - "
-            ".cdm runwaypressure {minutes|icao/rwy minutes|icao/rwy default} - .cdm lvo - .cdm realmode - .cdm server - "
+            ".cdm runwaypressure {minutes|icao/rwy minutes|icao/rwy default} - .cdm lvo - .cdm realmode - .cdm server "
+            "- "
             ".cdm remarks - .cdm rate - .cdm help");
         return true;
     }
@@ -97,7 +106,8 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
             string extra;
             command >> commandPrefix >> commandName >> target;
             if (commandPrefix != ".cdm" || commandName != "runwaypressure" || target.empty()) {
-                sendMessage("Usage: .cdm runwaypressure {minutes} | .cdm runwaypressure {icao}/{rwy} {minutes|default}");
+                sendMessage(
+                    "Usage: .cdm runwaypressure {minutes} | .cdm runwaypressure {icao}/{rwy} {minutes|default}");
                 return true;
             }
 
@@ -105,7 +115,8 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
                 size_t slash = target.find('/');
                 if (command >> extra || slash != 4 || target.find('/', slash + 1) != string::npos ||
                     slash + 1 == target.length()) {
-                    sendMessage("Usage: .cdm runwaypressure {minutes} | .cdm runwaypressure {icao}/{rwy} {minutes|default}");
+                    sendMessage(
+                        "Usage: .cdm runwaypressure {minutes} | .cdm runwaypressure {icao}/{rwy} {minutes|default}");
                     return true;
                 }
 
@@ -119,8 +130,10 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
                 } else if (value.find_first_not_of("0123456789") == string::npos) {
                     int runwayPressureValue = stoi(value);
                     runwayPressureOverrides[key] = runwayPressureValue;
-                    string message = "Runway Pressure for " + target + " set to " + to_string(runwayPressureValue) + " minutes";
-                    if (runwayPressureMinutes == -1) message += "; Runway Pressure remains disabled while the default is -1";
+                    string message =
+                        "Runway Pressure for " + target + " set to " + to_string(runwayPressureValue) + " minutes";
+                    if (runwayPressureMinutes == -1)
+                        message += "; Runway Pressure remains disabled while the default is -1";
                     sendMessage(message);
                 } else {
                     sendMessage("Runway Pressure must be zero or more minutes, or default");
@@ -128,7 +141,8 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
                 }
             } else {
                 if (target != "-1" && target.find_first_not_of("0123456789") != string::npos) {
-                    sendMessage("Usage: .cdm runwaypressure {minutes} | .cdm runwaypressure {icao}/{rwy} {minutes|default}");
+                    sendMessage(
+                        "Usage: .cdm runwaypressure {minutes} | .cdm runwaypressure {icao}/{rwy} {minutes|default}");
                     return true;
                 }
                 int defaultRunwayPressure = stoi(target);
@@ -590,8 +604,8 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
                 if (ControllerMyself().IsController()) {
                     callsign = ControllerMyself().GetCallsign();
                     if (callsign.size() > 3) {
-                        if (callsign.find("_DEL") != string::npos || callsign.find("_GND") != string::npos || callsign.find("_RMP") != string::npos ||
-                            callsign.find("_DEP") != string::npos ||
+                        if (callsign.find("_DEL") != string::npos || callsign.find("_GND") != string::npos ||
+                            callsign.find("_RMP") != string::npos || callsign.find("_DEP") != string::npos ||
                             callsign.find("_TWR") != string::npos || callsign.find("_APP") != string::npos ||
                             callsign.find("_CTR") != string::npos || callsign.find("_FMP") != string::npos) {
                             correctPosition = true;
@@ -636,8 +650,8 @@ bool CDM::OnCompileCommand(const char* sCommandLine) {
                 if (ControllerMyself().IsController()) {
                     callsign = ControllerMyself().GetCallsign();
                     if (callsign.size() > 3) {
-                        if (callsign.find("_DEL") != string::npos || callsign.find("_GND") != string::npos || callsign.find("_RMP") != string::npos ||
-                            callsign.find("_DEP") != string::npos ||
+                        if (callsign.find("_DEL") != string::npos || callsign.find("_GND") != string::npos ||
+                            callsign.find("_RMP") != string::npos || callsign.find("_DEP") != string::npos ||
                             callsign.find("_TWR") != string::npos || callsign.find("_APP") != string::npos ||
                             callsign.find("_CTR") != string::npos || callsign.find("_FMP") != string::npos) {
                             correctPosition = true;

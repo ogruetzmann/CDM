@@ -72,6 +72,8 @@ class CDM : public EuroScopePlugIn::CPlugIn {
    public:
     CDM();
     virtual ~CDM();
+    void OnTimer(int Counter) override;
+    bool testPnPending = false;
     // Define OnGetTagItem function
     void OnGetTagItem(CFlightPlan FlightPlan, CRadarTarget RadarTarget, int ItemCode, int TagData, char sItemString[16],
                       int* pColorCode, COLORREF* pRGB, double* pFontSize);
@@ -419,6 +421,7 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     bool getAtfcmList();
 
     bool OnCompileCommand(const char* sCommandLine);
+
 
     void tryAutoSetStup(CFlightPlan fp, Plane flight);
 
