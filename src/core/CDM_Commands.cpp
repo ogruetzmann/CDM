@@ -7,6 +7,44 @@
 #include <thread>
 
 bool CDM::OnCompileCommand(const char* sCommandLine) {
+
+    if (startsWith(".cdm testpn", sCommandLine)) {
+	HWND hEdit = GetFocus();
+
+	if (!hEdit || GetDlgCtrlID(hEdit) != 1003) {
+	    sendMessage("Command line not found.");
+	    return true;
+	}
+
+	wchar_t className[32]{};
+	GetClassNameW(hEdit, className, 32);
+
+	if (wcscmp(className, L"Edit") != 0) {
+	    sendMessage("Unexpected window class");
+	    return true;
+	}
+
+	std::wstring message = L".msg GR_OBS CDM Test 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+	SendMessageW(hEdit, EM_SETSEL, 0, -1);
+	SendMessageW(hEdit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(message.c_str()));
+
+	std::wstring actual(message.size() + 1, L'\0');
+
+	GetWindowTextW(hEdit, actual.data(), static_cast<int>(actual.size()));
+
+	actual.resize(wcslen(actual.c_str()));
+
+	if (actual != message) {
+		sendMessage("Text insertion failed");
+		return true;
+	}
+
+	sendMessage("Text insertion successful");
+
+	return true;
+    }
+
     if (startsWith(".cdm refresh", sCommandLine)) {
         addLogLine(sCommandLine);
         sendMessage("Refreshing Now...");
