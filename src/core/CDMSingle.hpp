@@ -20,17 +20,17 @@
 #include <unordered_set>
 #include <vector>
 
+#include "json/json.h"
+#include "rapidjson/document.h"
+#include "rapidjson/stringbuffer.h"
+#include "rapidjson/writer.h"
+#include "src/api/IRestClient.h"
 #include "src/models/Constant.hpp"
 #include "src/models/Plane.h"
 #include "src/models/Rate.h"
 #include "src/models/ServerRestricted.h"
 #include "src/models/VatsimAtcStatus.h"
-#include "json/json.h"
-#include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
 #include "src/models/sidInterval.h"
-#include "src/api/IRestClient.h"
 #define CURL_STATICLIB
 #include <dbghelp.h>
 #include <windows.h>
@@ -74,6 +74,11 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     virtual ~CDM();
     void OnTimer(int Counter) override;
     bool testPnPending = false;
+    ULONGLONG testPnAt = 0;
+    HWND testPnEdit = nullptr;
+    std::wstring testPnSaved;
+    DWORD testPnStart = 0;
+    DWORD testPnEnd = 0;
     // Define OnGetTagItem function
     void OnGetTagItem(CFlightPlan FlightPlan, CRadarTarget RadarTarget, int ItemCode, int TagData, char sItemString[16],
                       int* pColorCode, COLORREF* pRGB, double* pFontSize);
@@ -386,8 +391,8 @@ class CDM : public EuroScopePlugIn::CPlugIn {
                        bool aircraftFind, bool aicraftInFinalTimesList);
 
     string getCorrectTTOT(string TTOTInitial, bool hasManualCtot, const vector<Plane>& planes, int rateHour,
-                          const string& callsign, const string& origin, const string& depRwy,
-                          const string& timeNow, double taxiTime, const string& mySid, Rate dataRate, bool& sameOrDependantRwysOut);
+                          const string& callsign, const string& origin, const string& depRwy, const string& timeNow,
+                          double taxiTime, const string& mySid, Rate dataRate, bool& sameOrDependantRwysOut);
 
     string getCorrectTTOT_Windowed(string TTOTInitial, bool hasManualCtot, const vector<Plane>& planes, int rateHour,
                                    const string& callsign, const string& origin, const string& depRwy,
@@ -421,7 +426,6 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     bool getAtfcmList();
 
     bool OnCompileCommand(const char* sCommandLine);
-
 
     void tryAutoSetStup(CFlightPlan fp, Plane flight);
 

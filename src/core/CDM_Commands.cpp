@@ -6,50 +6,136 @@
 #include "CDMSingle.hpp"
 #include "src/core/CDMGlobals.hpp"
 
+static bool readPnText(HWND edit, std::wstring& text) {
+    wchar_t buffer[4096]{};
+
+    SetLastError(0);
+    int length = GetWindowTextW(edit, buffer, 4096);
+
+    if ((length == 0 && GetLastError() != 0) || length >= 4095) {
+        return false;
+    }
+
+    text.assign(buffer, length);
+    return true;
+}
+
+static void replacePnText(HWND edit, const std::wstring& text) {
+    SendMessageW(edit, EM_SETSEL, 0, -1);
+
+    SendMessageW(edit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text.c_str()));
+}
+
+static bool isPnEdit(HWND edit) {
+    DWORD pid = 0;
+    DWORD tid = GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+
+    wchar_t cls[32]{};
+
+    return edit && GetFocus() == edit && pid == GetCurrentProcessId() && tid == GetCurrentThreadId() &&
+           GetDlgCtrlID(edit) == 1003 && GetClassNameW(edit, cls, 32) != 0 && wcscmp(cls, L"Edit") == 0;
+}
+
 void CDM::OnTimer(int) {
-    if (!testPnPending) {
+    static const std::wstring message = L".msg GR_OBS CDM Test 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    std::wstring actual;
+
+    // Phase 2: Restore original input
+    if (testPnEdit) {
+        HWND edit = testPnEdit;
+        testPnEdit = nullptr;
+
+        if (!isPnEdit(edit) || !readPnText(edit, actual) || !actual.empty()) {
+            sendMessage("PN: restore skipped; field changed or not cleared.");
+            return;
+        }
+
+        replacePnText(edit, testPnSaved);
+
+        SendMessageW(edit, EM_SETSEL, testPnStart, testPnEnd);
+
+        DWORD start = 0;
+        DWORD end = 0;
+
+        SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+
+        if (readPnText(edit, actual) && actual == testPnSaved && start == testPnStart && end == testPnEnd) {
+            sendMessage("PN: original text and selection restored.");
+        } else {
+            sendMessage("PN: restoration verification failed.");
+        }
+
         return;
     }
+
+    // Phase 1: Prepare and send message
+    if (!testPnPending || GetTickCount64() < testPnAt) return;
 
     testPnPending = false;
 
-    HWND hEdit = GetFocus();
+    HWND edit = GetFocus();
 
-    if (!hEdit || GetDlgCtrlID(hEdit) != 1003) {
-        sendMessage("Command line not found.");
+    if (!isPnEdit(edit) || !readPnText(edit, testPnSaved)) {
+        sendMessage("PN: command line not found or unreadable.");
         return;
     }
 
-    wchar_t className[32]{};
-    GetClassNameW(hEdit, className, 32);
-
-    if (wcscmp(className, L"Edit") != 0) {
-        sendMessage("Unexpected window class");
+    // Check keyboard modifiers
+    if ((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) |
+         GetAsyncKeyState(VK_RETURN)) &
+        0x8000) {
+        sendMessage("PN: modifier or Enter held.");
         return;
     }
 
-    std::wstring message = L".msg GR_OBS CDM Test 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    // Save selection
+    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&testPnStart), reinterpret_cast<LPARAM>(&testPnEnd));
 
-    SendMessageW(hEdit, EM_SETSEL, 0, -1);
-    SendMessageW(hEdit, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(message.c_str()));
+    // Insert and verify message
+    replacePnText(edit, message);
 
-    std::wstring actual(message.size() + 1, L'\0');
+    if (!readPnText(edit, actual) || actual != message || !isPnEdit(edit)) {
+        if (isPnEdit(edit)) {
+            replacePnText(edit, testPnSaved);
 
-    GetWindowTextW(hEdit, actual.data(), static_cast<int>(actual.size()));
+            SendMessageW(edit, EM_SETSEL, testPnStart, testPnEnd);
+        }
 
-    actual.resize(wcslen(actual.c_str()));
-
-    if (actual != message) {
-        sendMessage("Text insertion failed");
+        sendMessage("PN: insertion failed; no Enter sent.");
         return;
     }
 
-    sendMessage("Text insertion successful");
+    // Send Enter
+    INPUT in[2]{};
+
+    in[0].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = VK_RETURN;
+
+    in[1] = in[0];
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+
+    UINT inserted = SendInput(2, in, sizeof(INPUT));
+
+    if (inserted == 0) {
+        replacePnText(edit, testPnSaved);
+
+        SendMessageW(edit, EM_SETSEL, testPnStart, testPnEnd);
+
+        sendMessage("PN: Enter injection failed.");
+        return;
+    }
+
+    // Restore during the next timer callback
+    testPnEdit = edit;
 }
 
 bool CDM::OnCompileCommand(const char* sCommandLine) {
     if (startsWith(".cdm testpn", sCommandLine)) {
-        testPnPending = true;
+        if (!testPnPending && !testPnEdit) {
+            testPnPending = true;
+            testPnAt = GetTickCount64() + 5000;
+        }
         return true;
     }
 
