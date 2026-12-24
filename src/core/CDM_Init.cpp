@@ -2,11 +2,10 @@
 // Moved verbatim out of CDMSingle.cpp - see src/core/CDMGlobals.hpp for the shared-state rationale.
 
 #include "CDMSingle.hpp"
+#include "src/api/CurlRestClient.h"
 #include "src/core/CDMGlobals.hpp"
-
 #include "src/screen/CDMScreen.h"
 #include "third_party/pugixml/pugixml.hpp"
-#include "src/api/CurlRestClient.h"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -277,6 +276,21 @@ CDM::CDM(void)
         pm_message = getFromXml("/CDM/PrivateMessage/@text");
         atfcm_fls_message = getFromXml("/CDM/AtfcmPrivateMessage/@fls");
         atfcm_slot_message = getFromXml("/CDM/AtfcmPrivateMessage/@slot");
+
+        string pmMethod = getFromXml("/CDM/PrivateMessageMethod/@mode");
+        boost::to_lower(pmMethod);
+
+        if (pmMethod == "direct") {
+            privateMessageMethod = PrivateMessageMethod::Direct;
+        } else if (pmMethod == "auto") {
+            privateMessageMethod = PrivateMessageMethod::Auto;
+        } else {
+            privateMessageMethod = PrivateMessageMethod::Legacy;
+
+            if (!pmMethod.empty() && pmMethod != "legacy") {
+                addLogLine("Invalid PrivateMessageMethod, using legacy");
+            }
+        }
         string remarksOptionCtotString = getFromXml("/CDM/remarksOptionCtot/@mode");
         string disableTobtReqAfterAsrt = getFromXml("/CDM/disableTobtReqAfterAsrt/@mode");
         string loadingTextString = getFromXml("/CDM/loading/@text");
@@ -314,10 +328,16 @@ CDM::CDM(void)
             pm_message = "[CDM MSG] PLEASE, MONITOR https://vats.im/vdgs FOR CDM AND ATFCM UPDATES. [END OF CDM MSG]";
         }
         if (atfcm_fls_message == "") {
-            atfcm_fls_message = "[ATFCM MSG] OFF-BLOCK TIME EXPIRED - {CALLSIGN} ({EOBT} - {TOBT}). PLEASE, UPDATE YOUR NEW OFF-BLOCK TIME IN https://vats.im/vdgs AND MONITOR THE VDGS PANEL FOR FUTHER UPDATES. [END OF ATFCM MSG - TRIAL IN PROGRESS]";
+            atfcm_fls_message =
+                "[ATFCM MSG] OFF-BLOCK TIME EXPIRED - {CALLSIGN} ({EOBT} - {TOBT}). PLEASE, UPDATE YOUR NEW OFF-BLOCK "
+                "TIME IN https://vats.im/vdgs AND MONITOR THE VDGS PANEL FOR FUTHER UPDATES. [END OF ATFCM MSG - TRIAL "
+                "IN PROGRESS]";
         }
         if (atfcm_slot_message == "") {
-            atfcm_slot_message = "[ATFCM MSG] SLOT ALLOCATION MESSAGE - {CALLSIGN} ({EOBT} - {TOBT}) CTOT:{CTOT} REGUL:{REGUL} RMK:PLEASE, MONITOR https://vats.im/vdgs FOR FURTHER CTOT UPDATES AND START-UP TIME INFORMATION. [END OF ATFCM MSG - TRIAL IN PROGRESS]";
+            atfcm_slot_message =
+                "[ATFCM MSG] SLOT ALLOCATION MESSAGE - {CALLSIGN} ({EOBT} - {TOBT}) CTOT:{CTOT} REGUL:{REGUL} "
+                "RMK:PLEASE, MONITOR https://vats.im/vdgs FOR FURTHER CTOT UPDATES AND START-UP TIME INFORMATION. [END "
+                "OF ATFCM MSG - TRIAL IN PROGRESS]";
         }
 
         deIceTimeL = 5;
@@ -483,7 +503,6 @@ CDM::CDM(void)
 
         recalculateOnTobtUpdate = recalculateOnTobtUpdateOpt == "true";
 
-        
         remarksOptionCtot = false;
         if (remarksOptionCtotString == "true") {
             remarksOptionCtot = true;

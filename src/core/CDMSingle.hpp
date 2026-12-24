@@ -20,17 +20,17 @@
 #include <unordered_set>
 #include <vector>
 
+#include "json/json.h"
+#include "rapidjson/document.h"
+#include "rapidjson/stringbuffer.h"
+#include "rapidjson/writer.h"
+#include "src/api/IRestClient.h"
 #include "src/models/Constant.hpp"
 #include "src/models/Plane.h"
 #include "src/models/Rate.h"
 #include "src/models/ServerRestricted.h"
 #include "src/models/VatsimAtcStatus.h"
-#include "json/json.h"
-#include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
 #include "src/models/sidInterval.h"
-#include "src/api/IRestClient.h"
 #define CURL_STATICLIB
 #include <dbghelp.h>
 #include <windows.h>
@@ -384,8 +384,8 @@ class CDM : public EuroScopePlugIn::CPlugIn {
                        bool aircraftFind, bool aicraftInFinalTimesList);
 
     string getCorrectTTOT(string TTOTInitial, bool hasManualCtot, const vector<Plane>& planes, int rateHour,
-                          const string& callsign, const string& origin, const string& depRwy,
-                          const string& timeNow, double taxiTime, const string& mySid, Rate dataRate, bool& sameOrDependantRwysOut);
+                          const string& callsign, const string& origin, const string& depRwy, const string& timeNow,
+                          double taxiTime, const string& mySid, Rate dataRate, bool& sameOrDependantRwysOut);
 
     string getCorrectTTOT_Windowed(string TTOTInitial, bool hasManualCtot, const vector<Plane>& planes, int rateHour,
                                    const string& callsign, const string& origin, const string& depRwy,
@@ -419,6 +419,8 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     bool getAtfcmList();
 
     bool OnCompileCommand(const char* sCommandLine);
+
+    void OnTimer(int Counter) override;
 
     void tryAutoSetStup(CFlightPlan fp, Plane flight);
 
@@ -493,4 +495,13 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     bool shuttingDown_ = false;
     std::mutex asyncTasksMutex_;
     std::condition_variable asyncTasksCv_;
+
+    HWND pnEdit_ = nullptr;
+    std::wstring pnSaved_;
+    DWORD pnSelectionStart_ = 0;
+    DWORD pnSelectionEnd_ = 0;
+    std::wstring pnCommand_;
+    int pnRestoreAttempts_ = 0;
+
+    bool sendPrivateMessage(const std::string& message);
 };

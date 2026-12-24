@@ -14,16 +14,16 @@
 // the CDMSingle.cpp split mechanical and behavior-preserving. Turning these into a proper state
 // object is a separate, larger effort.
 
-#include <atomic>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "CDMSingle.hpp"
-#include "src/screen/CDMScreen.h"
 #include "src/models/Delay.h"
 #include "src/models/NonCdmExotFlight.h"
+#include "src/screen/CDMScreen.h"
 
 inline bool blink;
 inline bool debugMode, initialSidLoad;
@@ -48,6 +48,8 @@ inline std::mutex runwayPressureOverridesMutex;
 inline string pm_message;
 inline string atfcm_fls_message;
 inline string atfcm_slot_message;
+enum class PrivateMessageMethod { Legacy, Direct, Auto };
+inline PrivateMessageMethod privateMessageMethod = PrivateMessageMethod::Legacy;
 inline bool defaultRate;
 inline time_t countTime;
 inline time_t countTimeNonCdm;
@@ -248,4 +250,3 @@ inline COLORREF SU_SET_COLOR = 0xFFFFFFFF;
 inline COLORREF BLOCKS_CALLSIGN_COLOR = RGB(220, 220, 220);
 inline COLORREF TAG_NON_CDM_EARLY_CLEARENCE = RGB(128, 0, 128);
 inline COLORREF TAG_STARTUP_REQUEST = RGB(64, 160, 255);
-
