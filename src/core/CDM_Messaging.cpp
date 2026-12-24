@@ -90,7 +90,7 @@ static void TypeTextInstant(const std::string& text) {
 
 static constexpr int CommandLineControlId = 1003;
 
-static bool isPnEdit(HWND edit) {
+static bool isCommandLineEdit(HWND edit) {
     DWORD pid = 0;
     DWORD tid = GetWindowThreadProcessId(GetForegroundWindow(), &pid);
 
@@ -101,7 +101,7 @@ static bool isPnEdit(HWND edit) {
            _wcsicmp(cls, L"Edit") == 0;
 }
 
-static bool readPnText(HWND edit, std::wstring& text) {
+static bool readCommandLineText(HWND edit, std::wstring& text) {
     wchar_t buffer[4096]{};
 
     SetLastError(0);
@@ -115,26 +115,27 @@ static bool readPnText(HWND edit, std::wstring& text) {
     return true;
 }
 
-static void replacePnText(HWND edit, const std::wstring& text) {
+static void replaceCommandLineText(HWND edit, const std::wstring& text) {
     SendMessageW(edit, EM_SETSEL, 0, -1);
     SendMessageW(edit, EM_REPLACESEL, false, reinterpret_cast<LPARAM>(text.c_str()));
 }
 
-static bool restorePnText(HWND edit, const std::wstring& text, DWORD start, DWORD end) {
-    if (!isPnEdit(edit)) {
+static bool restoreCommandLineText(HWND edit, const std::wstring& text, DWORD start, DWORD end) {
+    if (!isCommandLineEdit(edit)) {
         return false;
     }
 
-    replacePnText(edit, text);
+    replaceCommandLineText(edit, text);
     SendMessageW(edit, EM_SETSEL, start, end);
 
     std::wstring current;
-    return readPnText(edit, current) && current == text;
+    return readCommandLineText(edit, current) && current == text;
 }
 
 bool CDM::sendPrivateMessage(const std::string& message) {
-    if (pnEdit_) {
-        addLogLine("PM: previous message still pending");
+    if (cmdEdit_) {
+        addLogLine("PM: previous message pending.");
+        sendMessage("PM not sent. Try again.");
         return false;
     }
 
@@ -142,77 +143,93 @@ bool CDM::sendPrivateMessage(const std::string& message) {
     DWORD tid = GetWindowThreadProcessId(GetForegroundWindow(), &pid);
 
     if (pid != GetCurrentProcessId() || tid != GetCurrentThreadId()) {
-        sendMessage("PM: EuroScope not in focus.");
+        addLogLine("PM: EuroScope GUI not focused.");
+        sendMessage("PM not sent: EuroScope not focused.");
         return false;
     }
 
-    if ((GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_MENU) |
-         GetAsyncKeyState(VK_RETURN)) &
-        0x8000) {
-        sendMessage("PM: modifier or Enter held.");
+    if ((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_RETURN)) & 0x8000) {
+        addLogLine("PM: Alt or Enter held.");
+        sendMessage("PM not sent: release Alt/Enter key.");
         return false;
     }
 
     HWND edit = GetFocus();
 
     if (privateMessageMethod == PrivateMessageMethod::Legacy ||
-        (privateMessageMethod == PrivateMessageMethod::Auto && !isPnEdit(edit))) {
+        (privateMessageMethod == PrivateMessageMethod::Auto && !isCommandLineEdit(edit))) {
         TypeTextInstant(message);
-        return SendEnter() == 2;
+        UINT inserted = SendEnter();
+        if (inserted != 2) {
+            addLogLine("PM: legacy Enter injection failed or incomplete.");
+            sendMessage(inserted == 0 ? "PM not sent." : "PM delivery uncertain.");
+            return false;
+        }
+        return true;
     }
 
-    if (!isPnEdit(edit) || !readPnText(edit, pnSaved_)) {
-        sendMessage("PM: command line not found or unreadable");
+    if (!isCommandLineEdit(edit) || !readCommandLineText(edit, cmdSavedText_)) {
+        addLogLine("PM: command line unavailable.");
+        sendMessage("PM not sent.");
         return false;
     }
 
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, nullptr, 0);
 
     if (length <= 1 || length >= 4096) {
-        sendMessage("PM: invalid message or message too long");
+        addLogLine("PM: invalid message or message too long.");
+        sendMessage("PM not sent: invalid message.");
         return false;
     }
 
-    pnCommand_.resize(length);
+    pmCommand_.resize(length);
 
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, pnCommand_.data(), length) != length) {
-        sendMessage("PM: UTF-8 conversion failed");
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, pmCommand_.data(), length) != length) {
+        addLogLine("PM: UTF-8 conversion failed.");
+        sendMessage("PM not sent.");
         return false;
     }
 
-    pnCommand_.resize(length - 1);
+    pmCommand_.resize(length - 1);
 
-    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&pnSelectionStart_),
-                 reinterpret_cast<LPARAM>(&pnSelectionEnd_));
-    replacePnText(edit, pnCommand_);
+    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&cmdSelectionStart_),
+                 reinterpret_cast<LPARAM>(&cmdSelectionEnd_));
+    replaceCommandLineText(edit, pmCommand_);
 
     std::wstring current;
 
-    if (!readPnText(edit, current) || current != pnCommand_ || !isPnEdit(edit)) {
-        if (!restorePnText(edit, pnSaved_, pnSelectionStart_, pnSelectionEnd_)) {
-            sendMessage("PM: restore failed");
-        }
+    if (!readCommandLineText(edit, current) || current != pmCommand_ || !isCommandLineEdit(edit)) {
+        addLogLine("PM: insertion failed; message not sent.");
 
-        sendMessage("PM: insertion failed; message not sent.");
+        if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
+            addLogLine("PM: failed to restore command line.");
+            sendMessage("PM not sent; input not restored.");
+        } else {
+            sendMessage("PM not sent.");
+        }
         return false;
     }
 
     UINT inserted = SendEnter();
 
     if (inserted == 0) {
-        if (!restorePnText(edit, pnSaved_, pnSelectionStart_, pnSelectionEnd_)) {
-            sendMessage("PM: restore failed");
-        }
+        addLogLine("PM: Enter injection failed.");
 
-        sendMessage("PM: Enter injection failed");
+        if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
+            addLogLine("PM: failed to restore command line.");
+            sendMessage("PM not sent; input not restored.");
+        } else {
+            sendMessage("PM not sent.");
+        }
         return false;
     }
 
-    pnEdit_ = edit;
-    pnRestoreAttempts_ = 0;
+    cmdEdit_ = edit;
+    cmdRestoreAttempts_ = 0;
 
     if (inserted != 2) {
-        sendMessage("PM: incomplete Enter injection; delivery uncertain");
+        addLogLine("PM: incomplete Enter injection.");
+        sendMessage("PM delivery uncertain.");
         return false;
     }
 
@@ -297,7 +314,14 @@ void CDM::sendCdmMessageToPilot(string callsign) {
 
     if (!correctPosition) {
         sendMessage("You are not in a position able to send CDM messages to pilots.");
+        return;
     }
+
+    string msg = ".msg " + callsign + " " + pm_message;
+    if (!sendPrivateMessage(msg)) {
+        return;
+    }
+
     bool found = false;
     for (string flt : messagesSent) {
         if (flt == callsign) {
@@ -308,11 +332,7 @@ void CDM::sendCdmMessageToPilot(string callsign) {
         messagesSent.push_back(callsign);
     }
 
-    string msg = ".msg " + callsign + " " + pm_message;
-
     runDetachedTask(&CDM::setCdmSts, callsign, "INFORMED/1");
-
-    runDetachedTask(&CDM::sendCdmPrivateMessageToPilot, msg);
 }
 
 bool CDM::sendCdmPrivateMessageToPilot(string message) {
@@ -332,33 +352,38 @@ bool CDM::isEvSlot(string callsign) {
 }
 
 void CDM::OnTimer(int) {
-    if (!pnEdit_) return;
+    if (!cmdEdit_) return;
 
-    HWND edit = pnEdit_;
+    HWND edit = cmdEdit_;
     std::wstring current;
 
-    if (!isPnEdit(edit) || !readPnText(edit, current)) {
-        pnEdit_ = nullptr;
-        sendMessage("PM: command line unavailable; restoration skipped.");
+    if (!isCommandLineEdit(edit) || !readCommandLineText(edit, current)) {
+        cmdEdit_ = nullptr;
+        addLogLine("PM: command line unavailable; restoration skipped.");
+        if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
         return;
     }
 
-    if (current == pnCommand_) {
-        if (++pnRestoreAttempts_ >= 3) {
-            pnEdit_ = nullptr;
-            sendMessage("PM: restoration timed out.");
+    if (current == pmCommand_) {
+        if (++cmdRestoreAttempts_ >= 3) {
+            cmdEdit_ = nullptr;
+            addLogLine("PM: restoration timed out.");
+            sendMessage(cmdSavedText_.empty() ? "PM delivery uncertain."
+                                              : "PM delivery uncertain; input not restored.");
         }
         return;
     }
 
-    pnEdit_ = nullptr;
+    cmdEdit_ = nullptr;
 
     if (!current.empty()) {
-        sendMessage("PM: command line changed; restoration skipped.");
+        addLogLine("PM: command line changed; restoration skipped.");
+        if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
         return;
     }
 
-    if (!restorePnText(edit, pnSaved_, pnSelectionStart_, pnSelectionEnd_)) {
-        sendMessage("PM: failed to restore command line.");
+    if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
+        addLogLine("PM: failed to restore command line.");
+        if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
     }
 }

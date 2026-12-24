@@ -496,12 +496,12 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     std::mutex asyncTasksMutex_;
     std::condition_variable asyncTasksCv_;
 
-    HWND pnEdit_ = nullptr;
-    std::wstring pnSaved_;
-    DWORD pnSelectionStart_ = 0;
-    DWORD pnSelectionEnd_ = 0;
-    std::wstring pnCommand_;
-    int pnRestoreAttempts_ = 0;
+    HWND cmdEdit_ = nullptr;
+    std::wstring cmdSavedText_;
+    DWORD cmdSelectionStart_ = 0;
+    DWORD cmdSelectionEnd_ = 0;
+    std::wstring pmCommand_;
+    int cmdRestoreAttempts_ = 0;
 
     bool sendPrivateMessage(const std::string& message);
 };
