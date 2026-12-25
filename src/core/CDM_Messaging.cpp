@@ -2,6 +2,8 @@
 // ATFCM/CDM private-message senders + isEvSlot. This is the final block of CDMSingle.cpp.
 // Moved verbatim out of CDMSingle.cpp. See src/core/CDMGlobals.hpp for the shared-state rationale.
 
+#include <algorithm>
+#include <string_view>
 #include <thread>
 
 #include "CDMSingle.hpp"
@@ -142,15 +144,13 @@ static bool positionCanSendPm(const EuroScopePlugIn::CController& controller) {
         return false;
     }
 
-    if (position.find("_DEL") == string::npos && position.find("_GND") == string::npos &&
-        position.find("_RMP") == string::npos && position.find("_DEP") == string::npos &&
-        position.find("_TWR") == string::npos && position.find("_APP") == string::npos &&
-        position.find("_CTR") == string::npos && position.find("_FMP") == string::npos) {
-        return false;
-    }
+    constexpr std::string_view allowedPositions[] = {"_DEL", "_GND", "_RMP", "_DEP", "_TWR", "_APP", "_CTR", "_FMP"};
 
-    return true;
+    return std::ranges::any_of(
+        allowedPositions, [&position](std::string_view suffix) { return position.find(suffix) != std::string::npos; });
 }
+
+void CDM::OnTimer(int) { tryRestoreCommandLine(true); }
 
 void CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
     if (!positionCanSendPm(ControllerMyself())) {
@@ -397,5 +397,3 @@ bool CDM::tryRestoreCommandLine(bool timerTick) {
 
     return true;
 }
-
-void CDM::OnTimer(int) { tryRestoreCommandLine(true); }
