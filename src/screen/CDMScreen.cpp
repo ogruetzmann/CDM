@@ -804,7 +804,7 @@ void CDMScreen::OnClickScreenObject(int ObjectType, const char* sObjectId, POINT
         int idx = atoi(sObjectId + 8);
         auto flights = GetFilteredRelevantFlightsRows();
         if (idx >= 0 && idx < (int)flights.size()) {
-            cdm->sendAtfcmPrivateMessageToPilotCon(flights[(size_t)idx]);
+            cdm->sendAtfcmPrivateMessageToPilot(flights[(size_t)idx]);
         }
         return;
     }

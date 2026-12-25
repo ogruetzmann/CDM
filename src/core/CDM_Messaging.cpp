@@ -236,14 +236,6 @@ bool CDM::sendPrivateMessage(const std::string& message) {
     return true;
 }
 
-void CDM::sendAtfcmPrivateMessageToPilotCon(std::vector<std::string> flight) {
-    for (int i = 0; i < (int)relevantFlights.size(); i++) {
-        if (relevantFlights[i][0] == flight[0]) relevantFlights[i][11] = "true";
-    }
-
-    runDetachedTask(&CDM::sendAtfcmPrivateMessageToPilot, flight);
-}
-
 bool CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
     string callsign = "";
     bool correctPosition = false;
@@ -265,7 +257,6 @@ bool CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
         sendMessage("You are not in a position able to send ATFCM messages to pilots.");
         return false;
     }
-    runDetachedTask(&CDM::setCdmSts, flight[0], "ATFCMINFORMED/1");
 
     std::string message;
 
@@ -289,8 +280,19 @@ bool CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
     }
 
     message = ".msg " + flight[0] + " " + message;
-    TypeTextInstant(message);
-    SendEnter();
+
+    if (!sendPrivateMessage(message)) {
+        return false;
+    }
+
+    for (auto& row : relevantFlights) {
+        if (row[0] == flight[0]) {
+            row[11] = "true";
+            break;
+        }
+    }
+
+    runDetachedTask(&CDM::setCdmSts, flight[0], "ATFCMINFORMED/1");
 
     return true;
 }
@@ -326,6 +328,7 @@ void CDM::sendCdmMessageToPilot(string callsign) {
     for (string flt : messagesSent) {
         if (flt == callsign) {
             found = true;
+	    break;
         }
     }
     if (!found) {
@@ -333,13 +336,6 @@ void CDM::sendCdmMessageToPilot(string callsign) {
     }
 
     runDetachedTask(&CDM::setCdmSts, callsign, "INFORMED/1");
-}
-
-bool CDM::sendCdmPrivateMessageToPilot(string message) {
-    TypeTextInstant(message);
-    SendEnter();
-
-    return true;
 }
 
 bool CDM::isEvSlot(string callsign) {
