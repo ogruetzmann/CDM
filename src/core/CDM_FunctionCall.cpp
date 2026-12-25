@@ -100,7 +100,7 @@ void CDM::OnFunctionCall(int FunctionId, const char* ItemString, POINT Pt, RECT 
                 PushToOtherControllers(fp);
             }
         } else if (FunctionId == TAG_FUNC_PM_SEND) {
-            sendCdmMessageToPilot(fp.GetCallsign());
+            sendCdmPrivateMessageToPilot(fp.GetCallsign());
         } else if (FunctionId == TAG_FUNC_EDITEOBT) {
             // Can be modified as non-master
             if (AtcMe) {
