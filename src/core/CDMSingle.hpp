@@ -82,8 +82,8 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     void fetchRelevantFlights();
     bool isDepartureAtcOffline(const string& airport) const;
     bool setCdmServerStatusFromDialog(std::vector<std::string> flight, string request);
-    bool sendAtfcmPrivateMessageToPilot(vector<string> flight);
-    void sendCdmMessageToPilot(string callsign);
+    void sendAtfcmPrivateMessageToPilot(vector<string> flight);
+    void sendCdmPrivateMessageToPilot(string callsign);
     vector<string> getCDMAirports();
 
     string getFilterFlightsText();
@@ -502,5 +502,7 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     int cmdRestoreAttempts_ = 0;
 
     bool sendPrivateMessage(const std::string& message);
-    bool restorePendingPm(bool timerTick);
+    bool sendDirectMessage(HWND edit, const std::string& message);
+    bool sendLegacyMessage(const std::string& message);
+    bool tryRestoreCommandLine(bool timerTick);
 };

@@ -132,137 +132,30 @@ static bool restoreCommandLineText(HWND edit, const std::wstring& text, DWORD st
     return readCommandLineText(edit, current) && current == text;
 }
 
-bool CDM::sendPrivateMessage(const std::string& message) {
-    if (!restorePendingPm(false)) {
-        if (cmdEdit_) {
-            addLogLine("PM: previous message pending.");
-            sendMessage("PM not sent. Try again.");
-        }
+static bool positionCanSendPm(const EuroScopePlugIn::CController& controller) {
+    if (!controller.IsValid() || !controller.IsController()) {
         return false;
     }
 
-    DWORD pid = 0;
-    DWORD tid = GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-
-    if (pid != GetCurrentProcessId() || tid != GetCurrentThreadId()) {
-        addLogLine("PM: EuroScope GUI not focused.");
-        sendMessage("PM not sent: EuroScope not focused.");
+    string position = controller.GetCallsign();
+    if (position.size() <= 3) {
         return false;
     }
 
-    if ((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_RETURN)) & 0x8000) {
-        addLogLine("PM: Alt or Enter held.");
-        sendMessage("PM not sent: release Alt/Enter key.");
-        return false;
-    }
-
-    HWND edit = GetFocus();
-
-    if (privateMessageMethod == PrivateMessageMethod::Legacy ||
-        (privateMessageMethod == PrivateMessageMethod::Auto && !isCommandLineEdit(edit))) {
-        if (!TypeTextInstant(message)) {
-            addLogLine("PM: legacy text input failed or incomplete.");
-            sendMessage("PM not sent.");
-            return false;
-        }
-
-        UINT inserted = SendEnter();
-        if (inserted != 2) {
-            addLogLine("PM: legacy Enter injection failed or incomplete.");
-            sendMessage(inserted == 0 ? "PM not sent." : "PM delivery uncertain.");
-            return false;
-        }
-        return true;
-    }
-
-    if (!isCommandLineEdit(edit) || !readCommandLineText(edit, cmdSavedText_)) {
-        addLogLine("PM: command line unavailable.");
-        sendMessage("PM not sent.");
-        return false;
-    }
-
-    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, nullptr, 0);
-
-    if (length <= 1 || length >= 4096) {
-        addLogLine("PM: invalid message or message too long.");
-        sendMessage("PM not sent: invalid message.");
-        return false;
-    }
-
-    pmCommand_.resize(length);
-
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, pmCommand_.data(), length) != length) {
-        addLogLine("PM: UTF-8 conversion failed.");
-        sendMessage("PM not sent.");
-        return false;
-    }
-
-    pmCommand_.resize(length - 1);
-
-    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&cmdSelectionStart_),
-                 reinterpret_cast<LPARAM>(&cmdSelectionEnd_));
-    replaceCommandLineText(edit, pmCommand_);
-
-    std::wstring current;
-
-    if (!readCommandLineText(edit, current) || current != pmCommand_ || !isCommandLineEdit(edit)) {
-        addLogLine("PM: insertion failed; message not sent.");
-
-        if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
-            addLogLine("PM: failed to restore command line.");
-            sendMessage("PM not sent; input not restored.");
-        } else {
-            sendMessage("PM not sent.");
-        }
-        return false;
-    }
-
-    UINT inserted = SendEnter();
-
-    if (inserted == 0) {
-        addLogLine("PM: Enter injection failed.");
-
-        if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
-            addLogLine("PM: failed to restore command line.");
-            sendMessage("PM not sent; input not restored.");
-        } else {
-            sendMessage("PM not sent.");
-        }
-        return false;
-    }
-
-    cmdEdit_ = edit;
-    cmdRestoreAttempts_ = 0;
-
-    if (inserted != 2) {
-        addLogLine("PM: incomplete Enter injection.");
-        sendMessage("PM delivery uncertain.");
+    if (position.find("_DEL") == string::npos && position.find("_GND") == string::npos &&
+        position.find("_RMP") == string::npos && position.find("_DEP") == string::npos &&
+        position.find("_TWR") == string::npos && position.find("_APP") == string::npos &&
+        position.find("_CTR") == string::npos && position.find("_FMP") == string::npos) {
         return false;
     }
 
     return true;
 }
 
-bool CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
-    string callsign = "";
-    bool correctPosition = false;
-    if (ControllerMyself().IsValid()) {
-        if (ControllerMyself().IsController()) {
-            callsign = ControllerMyself().GetCallsign();
-            if (callsign.size() > 3) {
-                if (callsign.find("_DEL") != string::npos || callsign.find("_GND") != string::npos ||
-                    callsign.find("_RMP") != string::npos || callsign.find("_DEP") != string::npos ||
-                    callsign.find("_TWR") != string::npos || callsign.find("_APP") != string::npos ||
-                    callsign.find("_CTR") != string::npos || callsign.find("_FMP") != string::npos) {
-                    correctPosition = true;
-                }
-            }
-        }
-    }
-
-    if (!correctPosition) {
+void CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
+    if (!positionCanSendPm(ControllerMyself())) {
         sendMessage("You are not in a position able to send ATFCM messages to pilots.");
-        return false;
+        return;
     }
 
     std::string message;
@@ -283,13 +176,13 @@ bool CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
         replaceMessageToken(message, "{REGUL}", flight[9]);
     } else {
         sendMessage("Unable to identify ATFCM status for flight " + flight[0] + ". Message not sent.");
-        return false;
+        return;
     }
 
     message = ".msg " + flight[0] + " " + message;
 
     if (!sendPrivateMessage(message)) {
-        return false;
+        return;
     }
 
     for (auto& row : relevantFlights) {
@@ -300,28 +193,10 @@ bool CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
     }
 
     runDetachedTask(&CDM::setCdmSts, flight[0], "ATFCMINFORMED/1");
-
-    return true;
 }
 
-void CDM::sendCdmMessageToPilot(string callsign) {
-    string position = "";
-    bool correctPosition = false;
-    if (ControllerMyself().IsValid()) {
-        if (ControllerMyself().IsController()) {
-            position = ControllerMyself().GetCallsign();
-            if (position.size() > 3) {
-                if (position.find("_DEL") != string::npos || position.find("_GND") != string::npos ||
-                    position.find("_RMP") != string::npos || position.find("_DEP") != string::npos ||
-                    position.find("_TWR") != string::npos || position.find("_APP") != string::npos ||
-                    position.find("_CTR") != string::npos || position.find("_FMP") != string::npos) {
-                    correctPosition = true;
-                }
-            }
-        }
-    }
-
-    if (!correctPosition) {
+void CDM::sendCdmPrivateMessageToPilot(string callsign) {
+    if (!positionCanSendPm(ControllerMyself())) {
         sendMessage("You are not in a position able to send CDM messages to pilots.");
         return;
     }
@@ -354,25 +229,152 @@ bool CDM::isEvSlot(string callsign) {
     return false;
 }
 
-bool CDM::restorePendingPm(bool timerTick) {
-    if (!cmdEdit_) return true;
+bool CDM::sendPrivateMessage(const std::string& message) {
+    if (!tryRestoreCommandLine(false)) {
+        if (cmdEdit_) {
+            addLogLine("PM: previous message pending.");
+        }
+        sendMessage("PM not sent. Try again.");
+        return false;
+    }
+
+    DWORD pid = 0;
+    DWORD tid = GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+
+    if (pid != GetCurrentProcessId() || tid != GetCurrentThreadId()) {
+        addLogLine("PM: EuroScope GUI not focused.");
+        sendMessage("PM not sent: EuroScope not focused.");
+        return false;
+    }
+
+    if ((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_RETURN)) & 0x8000) {
+        addLogLine("PM: Alt or Enter held.");
+        sendMessage("PM not sent: release Alt/Enter key.");
+        return false;
+    }
+
+    HWND edit = GetFocus();
+
+    if (privateMessageMethod == PrivateMessageMethod::Legacy ||
+        (privateMessageMethod == PrivateMessageMethod::Auto && !isCommandLineEdit(edit))) {
+        return sendLegacyMessage(message);
+    }
+
+    return sendDirectMessage(edit, message);
+}
+
+bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
+    // verify command line, store existing content
+    if (!isCommandLineEdit(edit) || !readCommandLineText(edit, cmdSavedText_)) {
+        addLogLine("PM: command line unavailable.");
+        sendMessage("PM not sent.");
+        return false;
+    }
+
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, nullptr, 0);
+
+    if (length <= 1 || length >= 4096) {
+        addLogLine("PM: invalid message or message too long.");
+        sendMessage("PM not sent: invalid message.");
+        return false;
+    }
+
+    pmCommand_.resize(length);
+
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, pmCommand_.data(), length) != length) {
+        addLogLine("PM: UTF-8 conversion failed.");
+        sendMessage("PM not sent.");
+        return false;
+    }
+
+    // remove null terminator from wstring, added by MultiByteToWideChar
+    pmCommand_.resize(length - 1);
+
+    // preserve cursor position and text selection
+    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&cmdSelectionStart_),
+                 reinterpret_cast<LPARAM>(&cmdSelectionEnd_));
+
+    replaceCommandLineText(edit, pmCommand_);
+    std::wstring current;
+
+    // only send if command line was successfully changed and has focus
+    if (!readCommandLineText(edit, current) || current != pmCommand_ || !isCommandLineEdit(edit)) {
+        addLogLine("PM: insertion failed; message not sent.");
+
+        if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
+            addLogLine("PM: failed to restore command line.");
+        }
+
+        sendMessage("PM not sent.");
+        return false;
+    }
+
+    UINT inserted = SendEnter();
+
+    if (inserted == 0) {
+        addLogLine("PM: Enter injection failed.");
+
+        if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
+            addLogLine("PM: failed to restore command line.");
+        }
+
+        sendMessage("PM not sent.");
+        return false;
+    }
+
+    // Enter is processed asynchronously by EuroScope.
+    // Defer restoration until the inserted command is no longer present.
+    cmdEdit_ = edit;
+    cmdRestoreAttempts_ = 0;
+
+    // A partial injection may already have triggered the command.
+    // Keep restore pending even though delivery is uncertain.
+    if (inserted != 2) {
+        addLogLine("PM: incomplete Enter injection.");
+        sendMessage("PM delivery uncertain.");
+        return false;
+    }
+
+    return true;
+}
+
+bool CDM::sendLegacyMessage(const std::string& message) {
+    if (!TypeTextInstant(message)) {
+        addLogLine("PM: legacy text input failed or incomplete.");
+        sendMessage("PM not sent.");
+        return false;
+    }
+
+    UINT inserted = SendEnter();
+
+    if (inserted != 2) {
+        addLogLine("PM: Enter injection failed or incomplete.");
+        sendMessage(inserted == 0 ? "PM not sent." : "PM delivery uncertain.");
+        return false;
+    }
+
+    return true;
+}
+
+bool CDM::tryRestoreCommandLine(bool timerTick) {
+    if (!cmdEdit_) {
+        return true;
+    }
 
     HWND edit = cmdEdit_;
     std::wstring current;
 
     if (!isCommandLineEdit(edit) || !readCommandLineText(edit, current)) {
         cmdEdit_ = nullptr;
-        addLogLine("PM: command line unavailable; restoration skipped.");
-        if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
+        addLogLine("PM: command line unavailable; restore skipped.");
         return false;
     }
 
     if (current == pmCommand_) {
         if (timerTick && ++cmdRestoreAttempts_ >= 3) {
             cmdEdit_ = nullptr;
-            addLogLine("PM: restoration timed out.");
-            sendMessage(cmdSavedText_.empty() ? "PM delivery uncertain."
-                                              : "PM delivery uncertain; input not restored.");
+            addLogLine("PM: restore timed out.");
+            sendMessage("PM delivery uncertain.");
         }
         return false;
     }
@@ -380,18 +382,20 @@ bool CDM::restorePendingPm(bool timerTick) {
     cmdEdit_ = nullptr;
 
     if (!current.empty()) {
-        addLogLine("PM: command line changed; restoration skipped.");
-        if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
+        addLogLine("PM: command line changed; restore skipped.");
+        return true;
+    }
+
+    if (cmdSavedText_.empty()) {
         return true;
     }
 
     if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
         addLogLine("PM: failed to restore command line.");
-        if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
         return false;
     }
 
     return true;
 }
 
-void CDM::OnTimer(int) { restorePendingPm(true); }
+void CDM::OnTimer(int) { tryRestoreCommandLine(true); }
