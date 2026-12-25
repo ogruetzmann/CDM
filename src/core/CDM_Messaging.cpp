@@ -39,7 +39,7 @@ static UINT SendEnter() {
 }
 
 // Types a string using Unicode input (reliable across layouts)
-static void TypeTextInstant(const std::string& text) {
+static bool TypeTextInstant(const std::string& text) {
     // Press + and Escape first
     INPUT plusDown{};
     plusDown.type = INPUT_KEYBOARD;
@@ -48,9 +48,6 @@ static void TypeTextInstant(const std::string& text) {
     INPUT plusUp = plusDown;
     plusUp.ki.dwFlags = KEYEVENTF_KEYUP;
 
-    SendInput(1, &plusDown, sizeof(INPUT));
-    SendInput(1, &plusUp, sizeof(INPUT));
-
     INPUT escDown{};
     escDown.type = INPUT_KEYBOARD;
     escDown.ki.wVk = VK_ESCAPE;
@@ -58,19 +55,22 @@ static void TypeTextInstant(const std::string& text) {
     INPUT escUp = escDown;
     escUp.ki.dwFlags = KEYEVENTF_KEYUP;
 
-    SendInput(1, &escDown, sizeof(INPUT));
-    SendInput(1, &escUp, sizeof(INPUT));
-
     // Convert to UTF-16
     int wlen = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-    if (wlen <= 1) return;
+    if (wlen <= 1) return false;
 
     std::vector<wchar_t> wbuf((size_t)wlen);
-    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wbuf.data(), wlen);
+    if (MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wbuf.data(), wlen) != wlen) {
+        return false;
+    }
 
     // Each character needs 2 INPUT events (down + up)
     std::vector<INPUT> inputs;
-    inputs.reserve((wlen - 1) * 2);
+    inputs.reserve(4 + (wlen - 1) * 2);
+    inputs.push_back(plusDown);
+    inputs.push_back(plusUp);
+    inputs.push_back(escDown);
+    inputs.push_back(escUp);
 
     for (int i = 0; i < wlen - 1; ++i) {
         INPUT down{};
@@ -85,7 +85,7 @@ static void TypeTextInstant(const std::string& text) {
         inputs.push_back(up);
     }
 
-    SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT));
+    return SendInput((UINT)inputs.size(), inputs.data(), sizeof(INPUT)) == inputs.size();
 }
 
 static constexpr int CommandLineControlId = 1003;
@@ -160,7 +160,12 @@ bool CDM::sendPrivateMessage(const std::string& message) {
 
     if (privateMessageMethod == PrivateMessageMethod::Legacy ||
         (privateMessageMethod == PrivateMessageMethod::Auto && !isCommandLineEdit(edit))) {
-        TypeTextInstant(message);
+        if (!TypeTextInstant(message)) {
+            addLogLine("PM: legacy text input failed or incomplete.");
+            sendMessage("PM not sent.");
+            return false;
+        }
+
         UINT inserted = SendEnter();
         if (inserted != 2) {
             addLogLine("PM: legacy Enter injection failed or incomplete.");
@@ -327,10 +332,10 @@ void CDM::sendCdmMessageToPilot(string callsign) {
     }
 
     bool found = false;
-    for (string flt : messagesSent) {
+    for (const auto& flt : messagesSent) {
         if (flt == callsign) {
             found = true;
-	    break;
+            break;
         }
     }
     if (!found) {
