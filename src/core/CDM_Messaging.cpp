@@ -133,9 +133,11 @@ static bool restoreCommandLineText(HWND edit, const std::wstring& text, DWORD st
 }
 
 bool CDM::sendPrivateMessage(const std::string& message) {
-    if (cmdEdit_) {
-        addLogLine("PM: previous message pending.");
-        sendMessage("PM not sent. Try again.");
+    if (!restorePendingPm(false)) {
+        if (cmdEdit_) {
+            addLogLine("PM: previous message pending.");
+            sendMessage("PM not sent. Try again.");
+        }
         return false;
     }
 
@@ -347,8 +349,8 @@ bool CDM::isEvSlot(string callsign) {
     return false;
 }
 
-void CDM::OnTimer(int) {
-    if (!cmdEdit_) return;
+bool CDM::restorePendingPm(bool timerTick) {
+    if (!cmdEdit_) return true;
 
     HWND edit = cmdEdit_;
     std::wstring current;
@@ -357,17 +359,17 @@ void CDM::OnTimer(int) {
         cmdEdit_ = nullptr;
         addLogLine("PM: command line unavailable; restoration skipped.");
         if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
-        return;
+        return false;
     }
 
     if (current == pmCommand_) {
-        if (++cmdRestoreAttempts_ >= 3) {
+        if (timerTick && ++cmdRestoreAttempts_ >= 3) {
             cmdEdit_ = nullptr;
             addLogLine("PM: restoration timed out.");
             sendMessage(cmdSavedText_.empty() ? "PM delivery uncertain."
                                               : "PM delivery uncertain; input not restored.");
         }
-        return;
+        return false;
     }
 
     cmdEdit_ = nullptr;
@@ -375,11 +377,16 @@ void CDM::OnTimer(int) {
     if (!current.empty()) {
         addLogLine("PM: command line changed; restoration skipped.");
         if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
-        return;
+        return true;
     }
 
     if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
         addLogLine("PM: failed to restore command line.");
         if (!cmdSavedText_.empty()) sendMessage("Previous input not restored.");
+        return false;
     }
+
+    return true;
 }
+
+void CDM::OnTimer(int) { restorePendingPm(true); }

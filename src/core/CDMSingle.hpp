@@ -502,4 +502,5 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     int cmdRestoreAttempts_ = 0;
 
     bool sendPrivateMessage(const std::string& message);
+    bool restorePendingPm(bool timerTick);
 };
