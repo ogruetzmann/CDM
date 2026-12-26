@@ -494,15 +494,24 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     std::mutex asyncTasksMutex_;
     std::condition_variable asyncTasksCv_;
 
+   private:
     HWND cmdEdit_ = nullptr;
+    HWND cmdParent_ = nullptr;
     std::wstring cmdSavedText_;
     DWORD cmdSelectionStart_ = 0;
     DWORD cmdSelectionEnd_ = 0;
     std::wstring pmCommand_;
     int cmdRestoreAttempts_ = 0;
+    static constexpr UINT_PTR subclassId_ = 1;
+    UINT cmdRestoreMessage_ = 0;
 
+    void registerCommandLineCallback(HWND edit);
+    void unregisterCommandLineCallback();
     bool sendPrivateMessage(const std::string& message);
     bool sendDirectMessage(HWND edit, const std::string& message);
     bool sendLegacyMessage(const std::string& message);
     bool tryRestoreCommandLine(bool timerTick);
+
+    static LRESULT CALLBACK commandLineCallback(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId,
+                                                DWORD_PTR refData);
 };

@@ -2,7 +2,10 @@
 // ATFCM/CDM private-message senders + isEvSlot. This is the final block of CDMSingle.cpp.
 // Moved verbatim out of CDMSingle.cpp. See src/core/CDMGlobals.hpp for the shared-state rationale.
 
+#include <commctrl.h>
+
 #include <algorithm>
+#include <exception>
 #include <string_view>
 #include <thread>
 
@@ -229,6 +232,33 @@ bool CDM::isEvSlot(string callsign) {
     return false;
 }
 
+void CDM::registerCommandLineCallback(HWND edit) {
+    HWND parent = GetParent(edit);
+    if (parent) {
+        DWORD_PTR pThis = reinterpret_cast<DWORD_PTR>(this);
+
+        cmdRestoreMessage_ = RegisterWindowMessageW(L"CDM.CommandLineRestore");
+        if (cmdRestoreMessage_ && SetWindowSubclass(parent, commandLineCallback, subclassId_, pThis)) {
+            cmdParent_ = parent;
+        }
+    }
+
+    if (!cmdParent_) {
+        addLogLine("PM: callback register failed.");
+    }
+}
+
+void CDM::unregisterCommandLineCallback() {
+    if (!cmdParent_) {
+        return;
+    }
+
+    if (!RemoveWindowSubclass(cmdParent_, commandLineCallback, subclassId_)) {
+        OutputDebugStringW(L"CDM: callback unregister failed");
+    }
+    cmdParent_ = nullptr;
+}
+
 bool CDM::sendPrivateMessage(const std::string& message) {
     if (!tryRestoreCommandLine(false)) {
         if (cmdEdit_) {
@@ -307,6 +337,10 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
 
         sendMessage("PM not sent.");
         return false;
+    }
+
+    if (!cmdParent_) {
+        registerCommandLineCallback(edit);
     }
 
     UINT inserted = SendEnter();
@@ -396,4 +430,46 @@ bool CDM::tryRestoreCommandLine(bool timerTick) {
     }
 
     return true;
+}
+
+LRESULT CALLBACK CDM::commandLineCallback(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                          DWORD_PTR refData) {
+    CDM* pThis = reinterpret_cast<CDM*>(refData);
+    if (!pThis) {
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    if (msg == WM_NCDESTROY) {
+        pThis->unregisterCommandLineCallback();
+    }
+
+    try {
+        if (msg == WM_COMMAND && HIWORD(wParam) == EN_UPDATE && LOWORD(wParam) == CommandLineControlId &&
+            reinterpret_cast<HWND>(lParam) == pThis->cmdEdit_) {
+            std::wstring current;
+
+            if (readCommandLineText(pThis->cmdEdit_, current) && current.empty()) {
+                if (!PostMessageW(hwnd, pThis->cmdRestoreMessage_, 0, 0)) {
+                    pThis->addLogLine("PM: Failed to post restore message");
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        OutputDebugStringA(e.what());
+    } catch (...) {
+        OutputDebugStringW(L"CDM PM: Unknown callback exception");
+    }
+
+    if (msg == pThis->cmdRestoreMessage_) {
+        try {
+            pThis->tryRestoreCommandLine(false);
+        } catch (const std::exception& e) {
+            OutputDebugStringA(e.what());
+        } catch (...) {
+            OutputDebugStringW(L"CDM PM: Unknown callback exception");
+        }
+
+        return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
