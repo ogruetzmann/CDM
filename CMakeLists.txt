@@ -87,7 +87,7 @@ TARGET_SOURCES(${PROJECT_NAME}_shared PRIVATE src/CDM.cpp)
 
 TARGET_LINK_LIBRARIES(${PROJECT_NAME}_shared PRIVATE
     ${PROJECT_NAME}_static
-    ${CMAKE_SOURCE_DIR}/external/lib/EuroScopePlugInDLL.lib
+    ${CMAKE_SOURCE_DIR}/external/lib/EuroScopePlugInDll.lib
     crypt32.lib ws2_32.lib Shlwapi.lib Wldap32.lib 
 )
 
