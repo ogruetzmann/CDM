@@ -5,6 +5,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <exception>
 #include <string_view>
 #include <thread>
 
@@ -316,7 +317,8 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
         if (parent) {
             DWORD_PTR pThis = reinterpret_cast<DWORD_PTR>(this);
 
-            if (SetWindowSubclass(parent, commandLineSubclassProc, subclassId_, pThis)) {
+            cmdRestoreMessage_ = RegisterWindowMessageW(L"CDM.CommandLineRestore");
+            if (cmdRestoreMessage_ != 0 && SetWindowSubclass(parent, commandLineSubclassProc, subclassId_, pThis)) {
                 cmdParent_ = parent;
             }
         }
@@ -418,17 +420,38 @@ bool CDM::tryRestoreCommandLine(bool timerTick) {
 LRESULT CALLBACK CDM::commandLineSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId,
                                               DWORD_PTR refData) {
     CDM* pThis = reinterpret_cast<CDM*>(refData);
-
-    if (msg == WM_NCDESTROY) {
-        RemoveWindowSubclass(hwnd, commandLineSubclassProc, subclassId);
-        pThis->cmdParent_ = nullptr;
+    if (!pThis) {
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
     }
 
-    if (msg == WM_COMMAND && HIWORD(wParam) == EN_UPDATE && LOWORD(wParam) == CommandLineControlId) {
-        if (reinterpret_cast<HWND>(lParam) == pThis->cmdEdit_) {
-            pThis->addLogLine("PM Test: Callback triggered");
+    try {
+        if (msg == WM_NCDESTROY) {
+            if (!RemoveWindowSubclass(hwnd, commandLineSubclassProc, subclassId)) {
+                OutputDebugStringW(L"CDM: callback unregister failed");
+            }
+            pThis->cmdParent_ = nullptr;
         }
-    }
 
+        if (msg == WM_COMMAND && HIWORD(wParam) == EN_UPDATE && LOWORD(wParam) == CommandLineControlId &&
+            reinterpret_cast<HWND>(lParam) == pThis->cmdEdit_) {
+            std::wstring current;
+
+            if (readCommandLineText(pThis->cmdEdit_, current) && current.empty()) {
+                pThis->addLogLine("PM Test: Callback triggered");
+                if (!PostMessageW(hwnd, pThis->cmdRestoreMessage_, 0, 0)) {
+                    pThis->addLogLine("PM: Failed to post restore message");
+                }
+            }
+        }
+
+        if (msg == pThis->cmdRestoreMessage_) {
+            pThis->addLogLine("PM: Command Line restore from callback.");
+            pThis->tryRestoreCommandLine(false);
+            return 0;
+        }
+
+    } catch (const std::exception& e) {
+        OutputDebugStringA(e.what());
+    }
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }

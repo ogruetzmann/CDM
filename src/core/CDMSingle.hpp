@@ -502,6 +502,7 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     std::wstring pmCommand_;
     int cmdRestoreAttempts_ = 0;
     static constexpr UINT_PTR subclassId_ = 1;
+    UINT cmdRestoreMessage_ = 0;
 
     bool sendPrivateMessage(const std::string& message);
     bool sendDirectMessage(HWND edit, const std::string& message);

@@ -733,7 +733,9 @@ CRadarScreen* CDM::OnRadarScreenCreated(const char* sDisplayName, bool NeedRadar
 // Run on Plugin destruction, Ie. Closing EuroScope or unloading plugin
 CDM::~CDM() {
     if (cmdParent_) {
-        RemoveWindowSubclass(cmdParent_, commandLineSubclassProc, subclassId_);
+        if (!RemoveWindowSubclass(cmdParent_, commandLineSubclassProc, subclassId_)) {
+            OutputDebugStringW(L"CDM: callback unregister failed");
+        }
         cmdParent_ = nullptr;
     }
     // Detached background threads (spawned via runDetachedTask/multithread) capture
