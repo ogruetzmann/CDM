@@ -2,6 +2,8 @@
 // ATFCM/CDM private-message senders + isEvSlot. This is the final block of CDMSingle.cpp.
 // Moved verbatim out of CDMSingle.cpp. See src/core/CDMGlobals.hpp for the shared-state rationale.
 
+#include <commctrl.h>
+
 #include <algorithm>
 #include <string_view>
 #include <thread>
@@ -309,6 +311,21 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
         return false;
     }
 
+    if (!cmdParent_) {
+        HWND parent = GetParent(edit);
+        if (parent) {
+            DWORD_PTR pThis = reinterpret_cast<DWORD_PTR>(this);
+
+            if (SetWindowSubclass(parent, commandLineSubclassProc, subclassId_, pThis)) {
+                cmdParent_ = parent;
+            }
+        }
+
+        if (!cmdParent_) {
+            addLogLine("PM: callback register failed.");
+        }
+    }
+
     UINT inserted = SendEnter();
 
     if (inserted == 0) {
@@ -396,4 +413,22 @@ bool CDM::tryRestoreCommandLine(bool timerTick) {
     }
 
     return true;
+}
+
+LRESULT CALLBACK CDM::commandLineSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId,
+                                              DWORD_PTR refData) {
+    CDM* pThis = reinterpret_cast<CDM*>(refData);
+
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, commandLineSubclassProc, subclassId);
+        pThis->cmdParent_ = nullptr;
+    }
+
+    if (msg == WM_COMMAND && HIWORD(wParam) == EN_UPDATE && LOWORD(wParam) == CommandLineControlId) {
+        if (reinterpret_cast<HWND>(lParam) == pThis->cmdEdit_) {
+            pThis->addLogLine("PM Test: Callback triggered");
+        }
+    }
+
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }

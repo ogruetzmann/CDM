@@ -77,6 +77,7 @@ TARGET_LINK_LIBRARIES(${PROJECT_NAME}_static PUBLIC
     CURL::libcurl
     JsonCpp::JsonCpp
     RapidJSON rapidjson
+    Comctl32.lib
 )
 
 # Create shared library target - used for Euroscope

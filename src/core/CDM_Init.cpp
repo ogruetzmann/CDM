@@ -1,6 +1,8 @@
 // Plugin lifecycle: construction/destruction, log path setup, basic messaging.
 // Moved verbatim out of CDMSingle.cpp - see src/core/CDMGlobals.hpp for the shared-state rationale.
 
+#include <commctrl.h>
+
 #include "CDMSingle.hpp"
 #include "src/api/CurlRestClient.h"
 #include "src/core/CDMGlobals.hpp"
@@ -730,6 +732,10 @@ CRadarScreen* CDM::OnRadarScreenCreated(const char* sDisplayName, bool NeedRadar
 
 // Run on Plugin destruction, Ie. Closing EuroScope or unloading plugin
 CDM::~CDM() {
+    if (cmdParent_) {
+        RemoveWindowSubclass(cmdParent_, commandLineSubclassProc, subclassId_);
+        cmdParent_ = nullptr;
+    }
     // Detached background threads (spawned via runDetachedTask/multithread) capture
     // `this`; wait for them to finish before this object is torn down, otherwise
     // they would touch freed memory.
