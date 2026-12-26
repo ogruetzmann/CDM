@@ -120,14 +120,12 @@ static bool readCommandLineText(HWND edit, std::wstring& text) {
     return true;
 }
 
-static bool replaceCommandLineText(HWND edit, const std::wstring& text) { return SetWindowTextW(edit, text.c_str()); }
-
 static bool restoreCommandLineText(HWND edit, const std::wstring& text, DWORD start, DWORD end) {
     if (!isCommandLineEdit(edit)) {
         return false;
     }
 
-    if (!replaceCommandLineText(edit, text)) {
+    if (!SetWindowTextW(edit, text.c_str())) {
         return false;
     }
 
@@ -333,7 +331,7 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
     std::wstring current;
 
     // only send if command line was successfully changed and has focus
-    if (!replaceCommandLineText(edit, pmCommand_) || !readCommandLineText(edit, current) || current != pmCommand_ ||
+    if (!SetWindowTextW(edit, pmCommand_.c_str()) || !readCommandLineText(edit, current) || current != pmCommand_ ||
         !isCommandLineEdit(edit)) {
         addLogLine("PM: insertion failed; message not sent.");
 
