@@ -120,17 +120,17 @@ static bool readCommandLineText(HWND edit, std::wstring& text) {
     return true;
 }
 
-static void replaceCommandLineText(HWND edit, const std::wstring& text) {
-    SendMessageW(edit, EM_SETSEL, 0, -1);
-    SendMessageW(edit, EM_REPLACESEL, false, reinterpret_cast<LPARAM>(text.c_str()));
-}
+static bool replaceCommandLineText(HWND edit, const std::wstring& text) { return SetWindowTextW(edit, text.c_str()); }
 
 static bool restoreCommandLineText(HWND edit, const std::wstring& text, DWORD start, DWORD end) {
     if (!isCommandLineEdit(edit)) {
         return false;
     }
 
-    replaceCommandLineText(edit, text);
+    if (!replaceCommandLineText(edit, text)) {
+        return false;
+    }
+
     SendMessageW(edit, EM_SETSEL, start, end);
 
     std::wstring current;
@@ -303,8 +303,8 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
 
     int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, message.c_str(), -1, nullptr, 0);
 
-    if (length <= 1 || length >= 4096) {
-        addLogLine("PM: invalid message or message too long.");
+    if (length <= 1) {
+        addLogLine("PM: invalid message.");
         sendMessage("PM not sent: invalid message.");
         return false;
     }
@@ -320,15 +320,21 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
     // remove null terminator from wstring, added by MultiByteToWideChar
     pmCommand_.resize(length - 1);
 
+    // don't allow too many characters for the command line
+    if (pmCommand_.size() > 1000) {
+        pmCommand_.resize(1000);
+        addLogLine("PM: message truncated");
+    }
+
     // preserve cursor position and text selection
     SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&cmdSelectionStart_),
                  reinterpret_cast<LPARAM>(&cmdSelectionEnd_));
 
-    replaceCommandLineText(edit, pmCommand_);
     std::wstring current;
 
     // only send if command line was successfully changed and has focus
-    if (!readCommandLineText(edit, current) || current != pmCommand_ || !isCommandLineEdit(edit)) {
+    if (!replaceCommandLineText(edit, pmCommand_) || !readCommandLineText(edit, current) || current != pmCommand_ ||
+        !isCommandLineEdit(edit)) {
         addLogLine("PM: insertion failed; message not sent.");
 
         if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
