@@ -38,7 +38,6 @@
 
 #include <ctime>
 #include <iomanip>
-#include <memory>
 
 #include "curl/curl.h"
 #pragma comment(lib, "dbghelp.lib")
