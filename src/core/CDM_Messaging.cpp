@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <exception>
 #include <string_view>
-#include <thread>
 
 #include "CDMSingle.hpp"
 #include "src/core/CDMGlobals.hpp"
@@ -235,8 +234,8 @@ void CDM::registerCommandLineCallback(HWND edit) {
     if (parent) {
         DWORD_PTR pThis = reinterpret_cast<DWORD_PTR>(this);
 
-        cmdRestoreMessage_ = RegisterWindowMessageW(L"CDM.CommandLineRestore");
-        if (cmdRestoreMessage_ && SetWindowSubclass(parent, commandLineCallback, subclassId_, pThis)) {
+        cmdRestoreTimerId_ = reinterpret_cast<UINT_PTR>(this);
+        if (SetWindowSubclass(parent, commandLineCallback, subclassId_, pThis)) {
             cmdParent_ = parent;
         }
     }
@@ -250,6 +249,8 @@ void CDM::unregisterCommandLineCallback() {
     if (!cmdParent_) {
         return;
     }
+
+    KillTimer(cmdParent_, cmdRestoreTimerId_);
 
     if (!RemoveWindowSubclass(cmdParent_, commandLineCallback, subclassId_)) {
         OutputDebugStringW(L"CDM: callback unregister failed");
@@ -347,9 +348,7 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
         registerCommandLineCallback(edit);
     }
 
-    UINT inserted = SendEnter();
-
-    if (inserted == 0) {
+    if (!PostMessageW(edit, WM_KEYDOWN, VK_RETURN, 0x001C0001)) {
         addLogLine("PM: Enter injection failed.");
 
         if (!restoreCommandLineText(edit, cmdSavedText_, cmdSelectionStart_, cmdSelectionEnd_)) {
@@ -360,18 +359,8 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
         return false;
     }
 
-    // Enter is processed asynchronously by EuroScope.
-    // Defer restoration until the inserted command is no longer present.
     cmdEdit_ = edit;
     cmdRestoreAttempts_ = 0;
-
-    // A partial injection may already have triggered the command.
-    // Keep restore pending even though delivery is uncertain.
-    if (inserted != 2) {
-        addLogLine("PM: incomplete Enter injection.");
-        sendMessage("PM delivery uncertain.");
-        return false;
-    }
 
     return true;
 }
@@ -453,8 +442,8 @@ LRESULT CALLBACK CDM::commandLineCallback(HWND hwnd, UINT msg, WPARAM wParam, LP
             std::wstring current;
 
             if (readCommandLineText(pThis->cmdEdit_, current) && current.empty()) {
-                if (!PostMessageW(hwnd, pThis->cmdRestoreMessage_, 0, 0)) {
-                    pThis->addLogLine("PM: Failed to post restore message");
+                if (!SetTimer(hwnd, pThis->cmdRestoreTimerId_, CommandLineRestoreDelaysMs_, nullptr)) {
+                    pThis->addLogLine("PM: failed to start restore timer.");
                 }
             }
         }
@@ -464,8 +453,9 @@ LRESULT CALLBACK CDM::commandLineCallback(HWND hwnd, UINT msg, WPARAM wParam, LP
         OutputDebugStringW(L"CDM PM: Unknown callback exception");
     }
 
-    if (msg == pThis->cmdRestoreMessage_) {
+    if (msg == WM_TIMER && wParam == pThis->cmdRestoreTimerId_) {
         try {
+            KillTimer(hwnd, pThis->cmdRestoreTimerId_);
             pThis->tryRestoreCommandLine(false);
         } catch (const std::exception& e) {
             OutputDebugStringA(e.what());

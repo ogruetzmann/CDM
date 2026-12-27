@@ -496,13 +496,14 @@ class CDM : public EuroScopePlugIn::CPlugIn {
    private:
     HWND cmdEdit_ = nullptr;
     HWND cmdParent_ = nullptr;
-    std::wstring cmdSavedText_;
     DWORD cmdSelectionStart_ = 0;
     DWORD cmdSelectionEnd_ = 0;
-    std::wstring pmCommand_;
+    UINT_PTR cmdRestoreTimerId_ = 0;
     int cmdRestoreAttempts_ = 0;
+    std::wstring cmdSavedText_;
+    std::wstring pmCommand_;
     static constexpr UINT_PTR subclassId_ = 1;
-    UINT cmdRestoreMessage_ = 0;
+    static constexpr UINT CommandLineRestoreDelaysMs_ = 10;
 
     void registerCommandLineCallback(HWND edit);
     void unregisterCommandLineCallback();
