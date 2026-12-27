@@ -208,7 +208,12 @@ The checkbox is checked by default to preserve the existing view.
   - Configures if TOBT updates after setting ASRT should be processed or not (TRUE: NOT PROCESSED / FALSE: PROCESSED) (Example: ```<disableTobtReqAfterAsrt mode="true" />```).
   - Set the loading text while times are "processing" (Example: ```<loading text="...." />```)
   - [OPTIONAL] Display the EOBT with ```color14``` to indicate that the EOBT is in the far future or in the past. The configured color will be displayed when nonCdmEarlyClearenceColor > 0 AND is not FLS AND Clearence Flag is not set. Between EOBT-5 and EOBT+nonCdmEarlyClearenceColor the color will not be displayed (Example: ```<nonCdmEarlyClearenceColor minutes="30" />```).
- 
+  - [OPTIONAL] Select how CDM and ATFCM private messages are sent
+    (Example: `<PrivateMessageMethod mode="direct" />`).
+    - `legacy` (default): Uses the existing message sending method.
+    - `direct` (experimental): Preserves existing command line input where possible. Avoids missing characters when using Linux/Wine.
+    - `auto`: Automatically selects between direct and legacy mode, preferring direct mode.
+
 ### taxizones.txt
   - You can define a zone with an specific taxiTime with the following specifications:
   -  With de-ice taxi definitions and EVENT_EXTRA_TIME: ``AIRPORT:RUNWAY:BOTTOM_LEFT_LAT:BOTTOM_LEFT_LON:TOP_LEFT_LAT:TOP_LEFT_LON:TOP_RIGHT_LAT:TOP_RIGHT_LON:BOTTOM_RIGHT_LAT:BOTTOM_RIGHT_LON:TAXITIME:REM1_TAXI,REM2_TAXI,REM3_TAXI,REM4_TAXI,REM5_TAXI:EVENT_EXTRA_TIME``.
