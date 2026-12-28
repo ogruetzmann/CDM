@@ -493,7 +493,7 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     std::mutex asyncTasksMutex_;
     std::condition_variable asyncTasksCv_;
 
-   private:
+    // Private message and command line handling
     HWND cmdEdit_ = nullptr;
     HWND cmdParent_ = nullptr;
     DWORD cmdSelectionStart_ = 0;
@@ -503,7 +503,7 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     std::wstring cmdSavedText_;
     std::wstring pmCommand_;
     static constexpr UINT_PTR subclassId_ = 1;
-    static constexpr UINT CommandLineRestoreDelaysMs_ = 10;
+    static constexpr UINT CommandLineRestoreDelayMs_ = 10;
 
     void registerCommandLineCallback(HWND edit);
     void unregisterCommandLineCallback();

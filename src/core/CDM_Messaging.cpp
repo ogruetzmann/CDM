@@ -150,7 +150,10 @@ static bool positionCanSendPm(const EuroScopePlugIn::CController& controller) {
         allowedPositions, [&position](std::string_view suffix) { return position.find(suffix) != std::string::npos; });
 }
 
-void CDM::OnTimer(int) { tryRestoreCommandLine(true); }
+void CDM::OnTimer(int) {
+    // Fallback if the callback does not trigger command line restoration
+    tryRestoreCommandLine(true);
+}
 
 void CDM::sendAtfcmPrivateMessageToPilot(std::vector<std::string> flight) {
     if (!positionCanSendPm(ControllerMyself())) {
@@ -348,6 +351,7 @@ bool CDM::sendDirectMessage(HWND edit, const std::string& message) {
         registerCommandLineCallback(edit);
     }
 
+    // Post Enter directly on the command line instead of key event
     if (!PostMessageW(edit, WM_KEYDOWN, VK_RETURN, 0x001C0001)) {
         addLogLine("PM: Enter injection failed.");
 
@@ -408,6 +412,7 @@ bool CDM::tryRestoreCommandLine(bool timerTick) {
 
     cmdEdit_ = nullptr;
 
+    // Don't restore command line if it was changed after sending the message
     if (!current.empty()) {
         addLogLine("PM: command line changed; restore skipped.");
         return true;
@@ -442,7 +447,9 @@ LRESULT CALLBACK CDM::commandLineCallback(HWND hwnd, UINT msg, WPARAM wParam, LP
             std::wstring current;
 
             if (readCommandLineText(pThis->cmdEdit_, current) && current.empty()) {
-                if (!SetTimer(hwnd, pThis->cmdRestoreTimerId_, CommandLineRestoreDelaysMs_, nullptr)) {
+                // Defer restore until Euroscope has finished processing Enter,
+                // Immediate trigger can send the restored text as well.
+                if (!SetTimer(hwnd, pThis->cmdRestoreTimerId_, CommandLineRestoreDelayMs_, nullptr)) {
                     pThis->addLogLine("PM: failed to start restore timer.");
                 }
             }
