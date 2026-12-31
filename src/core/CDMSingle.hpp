@@ -25,6 +25,7 @@
 #include "rapidjson/stringbuffer.h"
 #include "rapidjson/writer.h"
 #include "src/api/IRestClient.h"
+#include "src/core/CDMQueue.hpp"
 #include "src/models/Constant.hpp"
 #include "src/models/Plane.h"
 #include "src/models/Rate.h"
@@ -435,6 +436,8 @@ class CDM : public EuroScopePlugIn::CPlugIn {
 
     void processPendingDepaStripClears();
 
+    void processPendingScratchpadUpdates();
+
     void syncAtotFromFlightStrip(CFlightPlan FlightPlan, Plane& plane);
 
     void syncAtotToFlightStrip(CFlightPlan FlightPlan, Plane& plane);
@@ -487,6 +490,20 @@ class CDM : public EuroScopePlugIn::CPlugIn {
     std::map<std::pair<string, int>, string> pendingFlightStripUpdates_;
     std::mutex pendingDepaStripClearsMutex_;
     std::unordered_set<string> pendingDepaStripClears_;
+
+    enum class ScratchpadAction {
+        SetCtot,
+        SetTsat,
+        RemoveCtot,
+    };
+
+    struct ScratchpadUpdate {
+        std::string callsign;
+        ScratchpadAction action;
+        std::string value;
+    };
+
+    cdm::queue::Queue<ScratchpadUpdate> pendingScratchpadUpdates_;
 
     std::size_t activeAsyncTasks_ = 0;
     bool shuttingDown_ = false;
